@@ -1,14 +1,14 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Alert, SafeAreaView } from 'react-native';
+import { Alert } from 'react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import AuthLayout from '../ui/AuthLayout';
+import { Field } from '../ui/Form';
+import { Button } from '../ui/primitives';
 import axios from 'axios';
-import { useRoute, useNavigation } from '@react-navigation/native';
-import CustomTextInput from './components/Common/CustomTextInput';
-import PrimaryButton from './components/Common/PrimaryButton';
 
 const ResetPassword = () => {
-  const route = useRoute(); 
-  const navigation = useNavigation(); 
-  const token = route?.params?.token || route?.params?.queryParams?.token;
+  const router = useRouter();
+  const { token } = useLocalSearchParams();
 
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -30,14 +30,14 @@ const ResetPassword = () => {
     }
 
     try {
-      const response = await axios.post('http://192.168.1.214:5000/api/v1.0/reset-password', {
+      const response = await axios.post('http://localhost:5000/api/v1.0/reset-password', {
         token,
         password,
       });
 
       if (response.data.message) {
         Alert.alert('Success', 'Your password has been updated. Please log in.', [
-          { text: 'OK', onPress: () => navigation.navigate('Login') },
+          { text: 'OK', onPress: () => router.replace('/login') },
         ]);
       } else {
         Alert.alert('Error', response.data.error || 'Something went wrong.');
@@ -48,28 +48,13 @@ const ResetPassword = () => {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <Text style={styles.title}>Reset Password</Text>
-      <CustomTextInput
-        placeholder="New Password"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-      />
-      <CustomTextInput
-        placeholder="Confirm Password"
-        value={confirmPassword}
-        onChangeText={setConfirmPassword}
-        secureTextEntry
-      />
-      <PrimaryButton title="Reset Password" onPress={handleResetPassword} />
-    </SafeAreaView>
+    <AuthLayout title="Reset password" description="Choose a new password for your account."
+      back="/login" backLabel="Back to log in">
+      <Field label="New password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
+      <Field label="Confirm password" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry autoComplete="new-password" />
+      <Button label="Update password" onPress={handleResetPassword} />
+    </AuthLayout>
   );
 };
-
-const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', padding: 16 },
-  title: { fontSize: 24, marginBottom: 20, textAlign: 'center', fontWeight: 'bold' },
-});
 
 export default ResetPassword;

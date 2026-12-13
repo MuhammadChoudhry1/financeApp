@@ -1,7 +1,8 @@
+import os
 import uuid
 from flask import Blueprint, request, jsonify, make_response, url_for
 import globals
-from decorators import jwt_required, log_request
+from decorators import jwt_required
 from datetime import datetime, timedelta
 import bcrypt
 from jwt import encode, decode  
@@ -26,18 +27,14 @@ def generate_token_response(username):
 def login():
     auth = request.authorization
     if auth:
-        print(f"Attempting to log in user: {auth.username}")  
         cursor.execute("SELECT username, password FROM logins WHERE username = ?", (auth.username,))
         user = cursor.fetchone()
-        print(f"Query result: {user}") 
         if user:
-            print(f"User found: {user[0]}")  
             if bcrypt.checkpw(auth.password.encode('utf-8'), user[1].encode('utf-8')):  
                 return generate_token_response(auth.username)  
             else:
                 return make_response(jsonify({'error': 'Invalid password'}), 401)
         else:
-            print("User not found")  
             return make_response(jsonify({'error': 'User not found'}), 404)
     return make_response(jsonify({'error': 'Unauthorized access'}), 403)
 
@@ -50,12 +47,8 @@ def logout(username):
     return make_response(jsonify({'message': f'Successfully logged out user {username}'}), 200)
 
 @auth_bp.route('/api/v1.0/register', methods=['POST'])
-@log_request
 def register():
     try:
-        print("Request Headers:", request.headers)
-        print("Request Form Data:", request.form)
-
         name = request.form.get('name')
         email = request.form.get('email')
         username = request.form.get('username')
@@ -103,6 +96,11 @@ def forgot_password():
         if not user:
             return make_response(jsonify({'error': 'Email not found'}), 404)
 
+        sender_email = os.environ.get("FINANCE_SMTP_USER")
+        sender_password = os.environ.get("FINANCE_SMTP_PASSWORD")
+        if not sender_email or not sender_password:
+            return jsonify(error="Password reset email is not configured on this server."), 503
+
         token = secrets.token_urlsafe(32)
         expires_at = datetime.utcnow() + timedelta(hours=1)
 
@@ -113,10 +111,11 @@ def forgot_password():
         conn.commit()
 
       
-        reset_link = f"exp://192.168.1.214:8081/--/reset-password?token={token}"
+        # Where the app is opened from. Web on this PC by default; for Expo Go on a phone set
+        # FINANCE_APP_URL to e.g. exp://<this PC's IP>:8081/--
+        app_url = os.environ.get('FINANCE_APP_URL', 'http://localhost:8081').rstrip('/')
+        reset_link = f"{app_url}/reset-password?token={token}"
 
-        sender_email = "choudhrymuhammad73@gmail.com"
-        sender_password = "nzbc coyt kurj cblh"
         subject = "Password Reset Request"
 
         message = MIMEMultipart()
@@ -133,7 +132,6 @@ def forgot_password():
 
         return make_response(jsonify({
             'message': 'Password reset link sent to your email',
-            'token': token  
         }), 200)
 
     except Exception as e:

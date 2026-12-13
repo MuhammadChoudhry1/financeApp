@@ -84,11 +84,10 @@ def edit_salary(id, username):
     if "name" in data and "amount" in data:
         name = data["name"]
         amount = float(data["amount"])
-        date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         cursor.execute(
-            "UPDATE salaries SET name = ?, amount = ?, date = ? WHERE id = ? AND username = ?",
-            (name, amount, date, id, username)
+            "UPDATE salaries SET name = ?, amount = ? WHERE id = ? AND username = ?",
+            (name, amount, id, username)
         )
         conn.commit()
 

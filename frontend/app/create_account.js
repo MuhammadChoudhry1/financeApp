@@ -1,15 +1,13 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Dimensions, Platform, SafeAreaView, Alert } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { useNavigation } from '@react-navigation/native';
-import InputField from './components/Common/InputField';
-import PrimaryButton from './components/Common/PrimaryButton';
-import AppLogo from './components/Common/AppLogo';
-
-const { width, height } = Dimensions.get('window');
+import { Alert } from 'react-native';
+import { useRouter } from 'expo-router';
+import AuthLayout from '../ui/AuthLayout';
+import { Field } from '../ui/Form';
+import { Button } from '../ui/primitives';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const CreateAccount = () => {
-  const navigation = useNavigation();
+  const router = useRouter();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
@@ -23,7 +21,7 @@ const CreateAccount = () => {
     }
 
     try {
-      const response = await fetch('http://127.0.0.1:5000/api/v1.0/register', {
+      const response = await fetch('http://localhost:5000/api/v1.0/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ name, email, username, password }).toString(),
@@ -32,8 +30,20 @@ const CreateAccount = () => {
       const data = await response.json();
 
       if (response.ok) {
+        // Log the new user straight in, so the home screen has a token to load their data with
+        const loginRes = await fetch('http://localhost:5000/api/v1.0/login', {
+          method: 'POST',
+          headers: { Authorization: 'Basic ' + btoa(`${username}:${password}`) },
+        });
+        const loginData = await loginRes.json();
+        if (!loginRes.ok || !loginData.token) {
+          Alert.alert('Account created', 'Please log in with your new account.');
+          router.replace('/login');
+          return;
+        }
+        await AsyncStorage.setItem('token', loginData.token);
         Alert.alert('Success', 'Account created successfully');
-        navigation.navigate('homepage');
+        router.replace('/homepage');
       } else {
         Alert.alert('Error', data.error || 'Registration failed');
       }
@@ -44,52 +54,16 @@ const CreateAccount = () => {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <LinearGradient colors={['#6A5ACD', '#836FFF', '#48D1CC']} style={styles.background}>
-        <View style={styles.overlay}>
-          <AppLogo size={100} />
-          <Text style={styles.title}>Create Account</Text>
-          <InputField placeholder="Name" value={name} onChangeText={setName} />
-          <InputField placeholder="Email" value={email} onChangeText={setEmail} keyboardType="email-address" />
-          <InputField placeholder="Username" value={username} onChangeText={setUsername} />
-          <InputField placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry />
-          <InputField placeholder="Confirm Password" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry />
-          <PrimaryButton title="Create Account" onPress={handleCreateAccount} />
-        </View>
-      </LinearGradient>
-    </SafeAreaView>
+    <AuthLayout title="Create account" description="Set up your personal finance workspace." back="/" backLabel="Home">
+      <Field label="Name" value={name} onChangeText={setName} autoComplete="name" />
+      <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
+      <Field label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" autoComplete="username" />
+      <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
+      <Field label="Confirm password" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry autoComplete="new-password" />
+      <Button label="Create account" onPress={handleCreateAccount} />
+      <Button label="Already have an account? Log in" variant="plain" onPress={() => router.navigate('/login')} />
+    </AuthLayout>
   );
 };
-
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Platform.OS === 'android' ? '#000' : 'transparent',
-  },
-  background: {
-    flex: 1,
-    width: width,
-    height: height,
-    justifyContent: 'center',
-  },
-  overlay: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: 16,
-  },
-  logo: {
-    width: 100,
-    height: 100,
-    alignSelf: 'center',
-    marginBottom: 20,
-  },
-  title: {
-    fontSize: 28,
-    marginBottom: 20,
-    textAlign: 'center',
-    color: 'white',
-    fontWeight: 'bold',
-  },
-});
 
 export default CreateAccount;

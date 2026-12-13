@@ -1,50 +1,33 @@
-from flask import Blueprint, jsonify, make_response
-from flask_cors import CORS
-from globals import conn
-from decorators import login_required
+from contextlib import closing
 
-totals_bp = Blueprint('totals_bp', __name__)
+from flask import Blueprint, current_app, jsonify
+from flask_cors import CORS
+
+from decorators import login_required
+from globals import conn
+
+
+totals_bp = Blueprint("totals_bp", __name__)
 CORS(totals_bp)
 
-@totals_bp.route("/api/v1.0/account_balance", methods=["GET"])
+
+@totals_bp.get("/api/v1.0/account_balance")
 @login_required
 def get_total_balance(username):
     try:
-        if conn is None:
-            print("Database connection is None")
-            return make_response(jsonify({"error": "Database connection error"}), 500)
-
-        cursor1 = conn.cursor()
-        cursor2 = conn.cursor()
-        cursor3 = conn.cursor()
-
-        cursor1.execute("SELECT SUM(amount) FROM salaries WHERE username = ?", (username,))
-        total_income = cursor1.fetchone()[0] or 0
-
-        cursor2.execute("SELECT SUM(amount) FROM expenses WHERE username = ?", (username,))
-        total_expenses = cursor2.fetchone()[0] or 0
-
-        cursor3.execute("SELECT SUM(amount) FROM saving_goals WHERE username = ?", (username,))
-        total_savings = cursor3.fetchone()[0] or 0
-
-        final_balance = total_income - total_expenses - total_savings
-
-        print(f"User: {username} | Income: {total_income}, Expenses: {total_expenses}, Savings: {total_savings}, Final: {final_balance}")
-
-        return make_response(jsonify({
-            "account_balance": round(final_balance, 2),
-            "total_income": round(total_income, 2),
-            "total_expenses": round(total_expenses, 2),
-            "total_savings": round(total_savings, 2)
-        }), 200)
-
-    except Exception as e:
-        print("Error in get_total_balance:", str(e))
-        return make_response(jsonify({"error": str(e)}), 500)
-    finally:
-        if cursor1:
-            cursor1.close()
-        if cursor2:
-            cursor2.close()
-        if cursor3:
-            cursor3.close()
+        with closing(conn.cursor()) as cursor:
+            income, expenses, saved = cursor.execute("""
+                SELECT COALESCE((SELECT SUM(amount) FROM salaries WHERE username = ?), 0),
+                       COALESCE((SELECT SUM(amount) FROM expenses WHERE username = ?), 0),
+                       COALESCE((SELECT SUM(c.amount) FROM saving_contributions c
+                                 JOIN saving_goals g ON g.id = c.goal_id WHERE g.username = ?), 0)
+            """, username, username, username).fetchone()
+        return jsonify(
+            account_balance=round(income - expenses - saved, 2),
+            total_income=round(income, 2),
+            total_expenses=round(expenses, 2),
+            total_savings=round(saved, 2),
+        )
+    except Exception:
+        current_app.logger.exception("Could not load account balance")
+        return jsonify(error="Could not load the account balance."), 500

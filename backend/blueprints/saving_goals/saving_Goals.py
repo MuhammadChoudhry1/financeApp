@@ -17,7 +17,10 @@ def show_all_saving_goals(username):
     offset = (page_num - 1) * page_size
 
     cursor.execute(
-        "SELECT id, description, amount, category, status, date FROM saving_goals WHERE username = ? ORDER BY id OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
+        """SELECT g.id, g.description, g.amount, g.category, g.status, g.date,
+                  COALESCE((SELECT SUM(c.amount) FROM saving_contributions c WHERE c.goal_id = g.id), 0)
+           FROM saving_goals g WHERE g.username = ?
+           ORDER BY g.id OFFSET ? ROWS FETCH NEXT ? ROWS ONLY""",
         (username, offset, page_size)
     )
     saving_goals = cursor.fetchall()
@@ -28,6 +31,7 @@ def show_all_saving_goals(username):
         "amount": float(row[2]),
         "category": row[3],
         "status": row[4],
+        "contributed": str(row[6]),
         "date": row[5].strftime("%Y-%m-%d %H:%M:%S") if isinstance(row[5], datetime) else str(row[5])
     } for row in saving_goals]
 
@@ -37,7 +41,9 @@ def show_all_saving_goals(username):
 @login_required
 def show_one_saving_goal(id, username):
     cursor.execute(
-        "SELECT id, description, amount, category, status, date FROM saving_goals WHERE id = ? AND username = ?",
+        """SELECT g.id, g.description, g.amount, g.category, g.status, g.date,
+                  COALESCE((SELECT SUM(c.amount) FROM saving_contributions c WHERE c.goal_id = g.id), 0)
+           FROM saving_goals g WHERE g.id = ? AND g.username = ?""",
         (id, username)
     )
     saving_goal = cursor.fetchone()
@@ -49,6 +55,7 @@ def show_one_saving_goal(id, username):
             "amount": float(saving_goal[2]),
             "category": saving_goal[3],
             "status": saving_goal[4],
+            "contributed": str(saving_goal[6]),
             "date": saving_goal[5].strftime("%Y-%m-%d %H:%M:%S") if isinstance(saving_goal[5], datetime) else str(saving_goal[5])
         }
         return make_response(jsonify(saving_goal_data), 200)
@@ -105,8 +112,6 @@ def edit_saving_goal(id, username):
     amount = data.get("amount")
     category = data.get("category", "")
     status = data.get("status")
-    date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
     if description and amount:
         if not status:
             cursor.execute("SELECT status FROM saving_goals WHERE id = ? AND username = ?", (id, username))
@@ -115,8 +120,8 @@ def edit_saving_goal(id, username):
             return make_response(jsonify({"error": "Invalid status value"}), 400)
 
         cursor.execute(
-            "UPDATE saving_goals SET description = ?, amount = ?, category = ?, status = ?, date = ? WHERE id = ? AND username = ?",
-            (description, float(amount), category, status, date, id, username),
+            "UPDATE saving_goals SET description = ?, amount = ?, category = ?, status = ? WHERE id = ? AND username = ?",
+            (description, float(amount), category, status, id, username),
         )
         conn.commit()
 

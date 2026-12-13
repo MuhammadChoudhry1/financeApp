@@ -6,17 +6,25 @@ from decorators import login_required
 
 budget_bp = Blueprint('budget_bp', __name__)
 
-allowed_categories = ['Entertainment', 'Groceries', 'Transport', 'Dining']
+# Same list as expenses, so a budget can track any expense category
+allowed_categories = ["Food", "Groceries", "Dining", "Transport", "Entertainment", "Utilities", "Investments"]
 
 @budget_bp.route("/api/v1.0/budgets", methods=["GET"])
 @login_required
 def get_budgets(username):
     try:
+        # "Used" is worked out from this month's real expenses in the category, so it stays
+        # right when expenses are added before the budget, edited or deleted.
+        start_of_month = datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         cursor.execute("""
-            SELECT id, category, monthly_limit, used_amount, created_at, updated_at 
-            FROM budgets 
-            WHERE username = ?
-        """, (username,))
+            SELECT b.id, b.category, b.monthly_limit,
+                   COALESCE((SELECT SUM(e.amount) FROM expenses e
+                             WHERE e.username = b.username AND e.category = b.category
+                               AND e.date >= ?), 0) AS used_amount,
+                   b.created_at, b.updated_at
+            FROM budgets b
+            WHERE b.username = ?
+        """, (start_of_month, username))
         rows = cursor.fetchall()
 
         budgets = [

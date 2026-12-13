@@ -1,7 +1,15 @@
+from contextlib import closing
 from flask import request, jsonify, make_response, current_app as app
 from functools import wraps
 import jwt
-from globals import cursor
+import pyodbc
+from globals import conn_str
+
+
+def is_blacklisted(token):
+    with closing(pyodbc.connect(conn_str, autocommit=True)) as connection:
+        result = connection.cursor().execute("SELECT COUNT(*) FROM blacklist WHERE token = ?", token).fetchone()
+        return result[0] > 0
 
 def jwt_required(f):
     @wraps(f)
@@ -16,8 +24,7 @@ def jwt_required(f):
         except jwt.InvalidTokenError:
             return make_response(jsonify({'error': 'Token is invalid'}), 403)
 
-        cursor.execute("SELECT COUNT(*) FROM blacklist WHERE token = ?", (token,))
-        if cursor.fetchone()[0] > 0:
+        if is_blacklisted(token):
             return make_response(jsonify({'error': 'Token is blacklisted'}), 403)
 
         return f(*args, **kwargs, username=data['user'])
@@ -33,8 +40,7 @@ def login_required(f):
                 return make_response(jsonify({"error": "Token is missing"}), 401)
 
             decoded_token = jwt.decode(token, app.config['SECRET_KEY'], algorithms=["HS256"])
-            cursor.execute("SELECT COUNT(*) FROM blacklist WHERE token = ?", (token,))
-            if cursor.fetchone()[0] > 0:
+            if is_blacklisted(token):
                 return make_response(jsonify({"error": "Token is blacklisted"}), 401)
 
             return f(*args, **kwargs, username=decoded_token['user'])

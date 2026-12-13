@@ -1,43 +1,35 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, FlatList, Alert, StyleSheet, TouchableOpacity } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage'; 
-import Navigation2 from './components/Navagation/Navagation2';
-import HeaderMenu from './components/Common/HeaderMenu';
+import React, { useState, useCallback } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { RecordsPage } from '../ui/Records';
+import ContributionDialog from '../ui/ContributionDialog';
+import { readTransactions } from '../ui/financeData';
 import SavingGoalItem from './components/SavingGoals/SavingGoalItem'; // Import SavingGoalItem
 import SavingGoalForm from './components/SavingGoals/SavingGoalForm'; // Import SavingGoalForm
 
 const App = () => {
+  const [loading, setLoading] = useState(true);
+  const [goalForContribution, setGoalForContribution] = useState(null);
+  const [failed, setFailed] = useState(false);
   const [savingGoals, setSavingGoals] = useState([]);
   const [formValues, setFormValues] = useState({ description: '', amount: '', category: '', status: 'save' });
   const [editingId, setEditingId] = useState(null);
   const [showInputExpense, setShowInputExpense] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
 
-  const fetchSavingGoals = async () => {
+  const fetchSavingGoals = useCallback(async () => {
+    setLoading(true);
+    setFailed(false);
     try {
-      const token = await AsyncStorage.getItem('token'); 
-      if (!token) {
-        throw new Error('Authentication token is missing.');
-      }
-
-      const response = await fetch('http://192.168.1.214:5000/api/v1.0/saving_goals', { 
-        headers: { 'x-access-token': token },
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch saving goals.');
-      }
-
-      const data = await response.json();
-      const parsedData = (data || []).map(goal => ({
-        ...goal,
-        amount: parseFloat(goal.amount), 
-      }));
-      setSavingGoals(parsedData);
-    } catch (error) {
-      Alert.alert('Error', error.message || 'Failed to fetch saving goals.');
+      const token = await AsyncStorage.getItem('token');
+      setSavingGoals(await readTransactions(token, 'saving_goals'));
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
     }
-  };
+  }, []);
 
   const handleAddOrUpdateSavingGoal = async () => {
     const { description, amount, category, status } = formValues;
@@ -65,7 +57,7 @@ const App = () => {
       status,
     };
 
-    const url = editingId ? `http://192.168.1.214:5000/api/v1.0/saving_goals/${editingId}` : 'http://192.168.1.214:5000/api/v1.0/saving_goals';
+    const url = editingId ? `http://localhost:5000/api/v1.0/saving_goals/${editingId}` : 'http://localhost:5000/api/v1.0/saving_goals';
     const method = editingId ? 'PUT' : 'POST';
 
     try {
@@ -102,13 +94,13 @@ const App = () => {
         throw new Error('Authentication token is missing.');
       }
 
-      const response = await fetch(`http://192.168.1.214:5000/api/v1.0/saving_goals/${id}`, { 
+      const response = await fetch(`http://localhost:5000/api/v1.0/saving_goals/${id}`, {
         method: 'DELETE',
         headers: { 'x-access-token': token }, // Include token in headers
       });
 
       if (response.ok) {
-        setSavingGoals(savingGoals.filter(goal => goal.id !== id));
+        setSavingGoals((current) => current.filter((goal) => goal.id !== id));
       } else {
         Alert.alert('Error', 'Failed to delete saving goal.');
       }
@@ -135,96 +127,50 @@ const App = () => {
     setShowEditModal(false);
   };
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     fetchSavingGoals();
-  }, []);
+  }, [fetchSavingGoals]));
 
   return (
-    <View style={styles.safeArea}>
-      <HeaderMenu />
-      <View style={styles.container}>
-        <Text style={styles.title}>Saving Goals</Text>
+    <RecordsPage
+      title="Saving goals"
+      description="Keep your savings targets and their status in one place."
+      action="Add saving goal"
+      onAdd={() => setShowInputExpense(true)}
+      records={savingGoals}
+      loading={loading}
+      failed={failed}
+      onRetry={fetchSavingGoals}
+      empty={{ icon: 'flag', title: 'No saving goals yet', detail: 'Add a goal for something you want to save for.' }}
+      renderItem={({ item }) => (
+        <SavingGoalItem item={item} onDelete={() => handleDeleteSavingGoal(item.id)} onEdit={() => handleEditSavingGoal(item)}
+          onContribute={() => setGoalForContribution(item)} />
+      )}
+    >
+      {goalForContribution && (
+        <ContributionDialog goal={goalForContribution} onClose={() => setGoalForContribution(null)} onChange={fetchSavingGoals} />
+      )}
+      {showInputExpense && (
+        <SavingGoalForm
+          title="Add saving goal"
+          values={formValues}
+          onChange={setFormValues}
+          onSubmit={handleAddOrUpdateSavingGoal}
+          onCancel={resetForm}
+        />
+      )}
 
-        <Navigation2 />
-
-        <View style={{ flex: 45 }}>
-          <FlatList
-            data={savingGoals}
-            keyExtractor={(item) => item.id.toString()}
-            renderItem={({ item }) => (
-              <SavingGoalItem
-                item={item}
-                onDelete={() => handleDeleteSavingGoal(item.id)}
-                onEdit={() => handleEditSavingGoal(item)}
-              />
-            )}
-          />
-        </View>
-
-        <View style={styles.addButtonContainer}>
-          <TouchableOpacity style={styles.roundButton} onPress={() => setShowInputExpense(true)}>
-            <Text style={styles.buttonText}>Add Saving Goal</Text>
-          </TouchableOpacity>
-        </View>
-
-        {showInputExpense && (
-          <SavingGoalForm
-            title="Add Saving Goal"
-            values={formValues}
-            onChange={setFormValues}
-            onSubmit={handleAddOrUpdateSavingGoal}
-            onCancel={resetForm}
-          />
-        )}
-
-        {showEditModal && (
-          <SavingGoalForm
-            title="Edit Saving Goal"
-            values={formValues}
-            onChange={setFormValues}
-            onSubmit={handleAddOrUpdateSavingGoal}
-            onCancel={resetForm}
-          />
-        )}
-      </View>
-    </View>
+      {showEditModal && (
+        <SavingGoalForm
+          title="Edit saving goal"
+          values={formValues}
+          onChange={setFormValues}
+          onSubmit={handleAddOrUpdateSavingGoal}
+          onCancel={resetForm}
+        />
+      )}
+    </RecordsPage>
   );
 };
-
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#fff',
-  },
-  container: {
-    flex: 1,
-    padding: 20,
-    backgroundColor: '#fff',
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    marginBottom: 20,
-    color: '#6A5ACD',
-    textAlign: 'center',
-  },
-  addButtonContainer: {
-    position: 'absolute',
-    bottom: 20,
-    left: 20,
-  },
-  roundButton: {
-    backgroundColor: '#6A5ACD',
-    borderRadius: 20,
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: 14,
-  },
-});
 
 export default App;

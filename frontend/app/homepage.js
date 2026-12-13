@@ -1,160 +1,178 @@
-import React, { useState, useEffect } from 'react';
-import {
-    View,
-    Text,
-    TouchableOpacity,
-    StyleSheet,
-    Dimensions,
-    ScrollView,
-    Platform,
-    SafeAreaView,
-    Image,
-    ActivityIndicator,
-    RefreshControl
-} from 'react-native';
-import { Picker } from '@react-native-picker/picker';
-import { useNavigation } from '@react-navigation/native';
-import axios from 'axios';
+import React, { useCallback, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { FontAwesome5 } from '@expo/vector-icons'; 
-import NavigationBar from './components/Navagation/Navagation'; // Import NavigationBar
-import HeaderMenu from './components/Common/HeaderMenu'; // Import HeaderMenu
-import AccountSummary from './components/Common/AccountSummary'; // Import AccountSummary
+import axios from 'axios';
+import { Feather } from '@expo/vector-icons';
+import AppShell from '../ui/AppShell';
+import { Button, EmptyState, IconTile, LoadingState, PageHeading } from '../ui/primitives';
+import { CategoryBreakdown, ChartPanel, recentMonths, SpendingTrend } from '../ui/SpendingCharts';
+import { API, readExpenseReport, readTransactions } from '../ui/financeData';
+import { colors, displayDate, displayFont, expenseIcon, money, surface } from '../ui/theme';
 
-const { width, height } = Dimensions.get('window');
+const metrics = [
+  { key: 'account_balance', title: 'Account balance', icon: 'layers' },
+  { key: 'total_income', title: 'Total income', icon: 'arrow-down-left', tone: 'green' },
+  { key: 'total_expenses', title: 'Total expenses', icon: 'arrow-up-right', tone: 'clay' },
+  { key: 'total_savings', title: 'Total saved', icon: 'flag', tone: 'gold' },
+];
 
-const HomePage = () => {
-    const navigation = useNavigation();
-    const [expenses, setExpenses] = useState([]);
-    const [pageNum, setPageNum] = useState(1);
-    const [pageSize, setPageSize] = useState(10);
-    const [accountBalance, setAccountBalance] = useState(0);
-    const [loading, setLoading] = useState(true);
-    const [totalIncome, setTotalIncome] = useState(0);
-    const [totalExpenses, setTotalExpenses] = useState(0);
-    const [totalSavings, setTotalSavings] = useState(0);
+function BalanceCards({ totals, wide, twoColumns }) {
+  return (
+    <View style={styles.metrics}>
+      {metrics.map(({ key, title, icon, tone }, index) => {
+        const featured = index === 0;
+        return (
+          <View key={key} style={[
+            styles.metric, wide && styles.metricWide, !wide && twoColumns && styles.metricHalf,
+            featured && styles.featured, featured && wide && styles.featuredWide,
+          ]}>
+            {featured ? (
+              <>
+                <View pointerEvents="none" style={styles.circleLarge} />
+                <View pointerEvents="none" style={styles.circleSmall} />
+                <View style={styles.featuredIcon}><Feather name={icon} size={19} color={colors.lime} /></View>
+              </>
+            ) : <IconTile icon={icon} tone={tone} />}
+            <Text style={[styles.metricLabel, featured && styles.featuredLabel]}>{title}</Text>
+            <Text style={[styles.metricValue, featured && styles.featuredValue]}>{money(totals[key])}</Text>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
 
-    const fetchExpenses = async () => {
-        try {
-            const token = await AsyncStorage.getItem('token');
-            const response = await axios.get('http://192.168.1.214:5000/api/v1.0/expenses', {
-                headers: {
-                    'x-access-token': token,
-                },
-                params: {
-                    pn: pageNum,
-                    ps: pageSize,
-                },
-            });
-            setExpenses(response.data);
-        } catch (error) {
-            console.error('Error fetching expenses:', error.response?.data || error.message);
+export default function HomePage() {
+  const router = useRouter();
+  const { width } = useWindowDimensions();
+  const [dashboard, setDashboard] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [reload, setReload] = useState(0);
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    async function load() {
+      setLoading(true);
+      setError(false);
+      try {
+        const token = await AsyncStorage.getItem('token');
+        if (!active) return;
+        if (!token) {
+          router.replace('/login');
+          return;
         }
-    };
+        const { data: totals } = await axios.get(`${API}/account_balance`, { headers: { 'x-access-token': token } });
+        const expenses = await readTransactions(token, 'expenses');
+        const summary = await readExpenseReport(token, 'summary', {});
+        const monthly = await readExpenseReport(token, 'monthly', []);
+        if (active) setDashboard({ totals, expenses: expenses.slice(0, 6), summary, months: recentMonths(monthly) });
+      } catch (requestError) {
+        if (!active) return;
+        if ([401, 403].includes(requestError.response?.status)) router.replace('/login');
+        else setError(true);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+    return () => { active = false; };
+  }, [reload, router]));
 
-    const fetchAccountBalance = async () => {
-        try {
-            const token = await AsyncStorage.getItem('token');
-            const response = await axios.get('http://192.168.1.214:5000/api/v1.0/account_balance', {
-                headers: {
-                    'x-access-token': token,
-                },
-            });
+  const wide = width >= 1100;
+  const split = width >= 1060 || (width >= 760 && width < 960);
+  const addExpense = () => router.navigate('/expensetracking?add=1');
+  const today = new Date().toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
 
-            setAccountBalance(response.data.account_balance);
-            setTotalIncome(response.data.total_income);
-            setTotalExpenses(response.data.total_expenses);
-            setTotalSavings(response.data.total_savings);
-        } catch (error) {
-            console.error('Error fetching account balance:', error.response?.data || error.message);
-        }
-    };
+  return (
+    <AppShell>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <View style={[styles.page, width >= 960 && styles.pageDesktop]}>
+          <PageHeading title="Overview" description="Your balances, spending and latest activity.">
+            {width >= 440 && (
+              <View style={styles.date}>
+                <Feather name="calendar" size={15} color={colors.muted} />
+                <Text style={styles.dateText}>{today}</Text>
+              </View>
+            )}
+            <Button label="Add expense" icon="plus" onPress={addExpense} />
+          </PageHeading>
 
-    useEffect(() => {
-        const fetchData = async () => {
-            setLoading(true);
-            await fetchExpenses();
-            await fetchAccountBalance();
-            setLoading(false);
-        };
-        fetchData();
-    }, [pageNum, pageSize]);
-
-    return (
-        <SafeAreaView style={styles.safeArea}>
-            <HeaderMenu /> {/* Add HeaderMenu component */}
-            <View style={styles.container}>
-                <AccountSummary
-                    accountBalance={accountBalance}
-                    totalIncome={totalIncome}
-                    totalExpenses={totalExpenses}
-                /> {/* Call AccountSummary component */}
-                <NavigationBar /> {/* Add NavigationBar component */}
-                <View style={styles.expenseListContainer}>
-                    <ScrollView contentContainerStyle={styles.expenseListContent}>
-                        {expenses.map((expense) => (
-                            <View key={expense.id || expense._id} style={styles.expenseItem}>
-                                <View>
-                                    <Text style={styles.expenseDescription}>{expense.description}</Text>
-                                    <Text style={styles.expenseCategory}>{expense.category}</Text>
-                                </View>
-                                <Text style={styles.expenseAmount}>${Number(expense.amount).toFixed(2)}</Text>
-                            </View>
-                        ))}
-                    </ScrollView>
-                </View>
+          {loading ? <LoadingState label="Loading your overview…" /> : error ? (
+            <View style={styles.recent}>
+              <EmptyState icon="alert-circle" title="Could not load your overview" detail="Check your connection and try again."
+                action="Try again" onAction={() => setReload((value) => value + 1)} />
             </View>
-        </SafeAreaView>
-    );
-};
+          ) : dashboard && (
+            <>
+              <BalanceCards totals={dashboard.totals} wide={wide} twoColumns={width >= 350} />
+              <View style={[styles.charts, split && styles.chartsSplit]}>
+                <ChartPanel title="Spending trend" detail="Six months ending with your latest expense"
+                  style={split && styles.trend}>
+                  <SpendingTrend months={dashboard.months} />
+                </ChartPanel>
+                <ChartPanel title="By category" detail="All recorded expenses" style={split && styles.categories}>
+                  <CategoryBreakdown summary={dashboard.summary} />
+                </ChartPanel>
+              </View>
+              <View style={styles.recent}>
+                <View style={styles.recentHeader}>
+                  <Text accessibilityRole="header" style={styles.sectionTitle}>Recent expenses</Text>
+                  <Button label="View expenses" variant="plain" icon="arrow-right" onPress={() => router.navigate('/expensetracking')} />
+                </View>
+                {dashboard.expenses.length ? dashboard.expenses.map((expense) => (
+                  <View key={expense.id} style={styles.expenseRow}>
+                    <IconTile icon={expenseIcon(expense.category)} />
+                    <View style={styles.expenseText}>
+                      <Text style={styles.expenseTitle}>{expense.description}</Text>
+                      <Text style={styles.expenseMeta}>
+                        {[expense.category, displayDate(expense.date)].filter(Boolean).join(' · ')}
+                      </Text>
+                    </View>
+                    <Text style={styles.expenseAmount}>{money(expense.amount)}</Text>
+                  </View>
+                )) : (
+                  <EmptyState icon="credit-card" title="No recent expenses" detail="Your newest expenses will appear here." />
+                )}
+              </View>
+            </>
+          )}
+        </View>
+      </ScrollView>
+    </AppShell>
+  );
+}
 
 const styles = StyleSheet.create({
-    safeArea: {
-        flex: 1,
-        backgroundColor: Platform.OS === 'android' ? '#fff' : '#fff',
-    },
-    container: {
-        flex: 1,
-        backgroundColor: '#fff',
-    },
-    expenseListContainer: {
-        flex: 15,
-        padding: 10,
-    },
-    expenseListContent: {
-        flexGrow: 1,
-    },
-    expenseItem: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        padding: 15,
-        backgroundColor: '#fff',
-        borderRadius: 10,
-        elevation: 3,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.1,
-        shadowRadius: 4,
-        marginVertical: 8,
-        width: '100%',
-    },
-    expenseDescription: {
-        fontSize: 16,
-        color: '#333',
-        fontWeight: '500',
-    },
-    expenseAmount: {
-        fontSize: 16,
-        color: '#6A5ACD',
-        fontWeight: 'bold',
-    },
-    expenseCategory: {
-        fontSize: 14,
-        color: '#888',
-        fontStyle: 'italic',
-    },
+  scroll: { alignItems: 'center' },
+  page: { width: '100%', maxWidth: 1420, paddingHorizontal: 16, paddingTop: 24, paddingBottom: 42 },
+  pageDesktop: { paddingHorizontal: 34, paddingTop: 30 },
+  date: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, minHeight: 44, ...surface, borderRadius: 10 },
+  dateText: { fontSize: 13, color: colors.muted, fontWeight: '600' },
+  metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  metric: { ...surface, flexBasis: '100%', minWidth: 0, padding: 16, minHeight: 128, overflow: 'hidden' },
+  metricHalf: { flexBasis: '46%', flexGrow: 1 },
+  metricWide: { flexBasis: 0, flexGrow: 1 },
+  featured: { backgroundColor: colors.forest, borderColor: colors.forest },
+  featuredWide: { flexGrow: 1.25 },
+  featuredIcon: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#355443' },
+  circleLarge: { position: 'absolute', width: 206, height: 206, borderRadius: 103, borderWidth: 1, borderColor: '#50725B', right: -101, top: -86 },
+  circleSmall: { position: 'absolute', width: 155, height: 155, borderRadius: 78, borderWidth: 1, borderColor: '#50725B', right: -75, top: -61 },
+  metricLabel: { color: colors.muted, fontSize: 13, fontWeight: '600', marginTop: 11 },
+  metricValue: { color: colors.ink, fontFamily: displayFont, fontSize: 28, lineHeight: 34, letterSpacing: -0.9, marginTop: 2 },
+  featuredLabel: { color: '#D2E7D4' },
+  featuredValue: { color: '#F4F9EA' },
+  charts: { gap: 14, marginTop: 16 },
+  chartsSplit: { flexDirection: 'row' },
+  trend: { flex: 1.8 },
+  categories: { flex: 1 },
+  recent: { ...surface, marginTop: 16, paddingHorizontal: 16, paddingTop: 9, paddingBottom: 5 },
+  recentHeader: { gap: 3, flexWrap: 'wrap', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sectionTitle: { color: colors.ink, fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
+  expenseRow: { flexDirection: 'row', alignItems: 'center', minHeight: 65, gap: 11, borderTopWidth: 1, borderColor: colors.line, paddingVertical: 9 },
+  expenseText: { flex: 1, minWidth: 0, gap: 3 },
+  expenseTitle: { fontSize: 14, color: colors.ink, fontWeight: '700' },
+  expenseMeta: { fontSize: 12, color: colors.muted },
+  expenseAmount: { color: colors.ink, fontSize: 14, fontWeight: '700' },
 });
-
-
-export default HomePage;

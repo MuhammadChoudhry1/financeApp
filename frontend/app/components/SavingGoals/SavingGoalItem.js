@@ -1,60 +1,45 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { RecordRow } from '../../../ui/Records';
+import { Button } from '../../../ui/primitives';
+import { colors, displayDate, money } from '../../../ui/theme';
 
-const SavingGoalItem = ({ item, onDelete, onEdit }) => {
+const labels = { save: 'Save', ongoing: 'Ongoing', completed: 'Completed' };
+
+export default function SavingGoalItem({ item, onDelete, onEdit, onContribute }) {
+  const saved = Number(item.contributed ?? 0);
+  const target = Number(item.amount);
+  const progress = target > 0 ? Math.min(100, Math.round(saved / target * 100)) : 0;
+
   return (
-    <View style={styles.goalItem}>
-      <View>
-        <Text>{item.description}</Text>
-        <Text>Amount: ${item.amount}</Text>
-        <Text>Category: {item.category}</Text>
-        <Text>Status: {item.status}</Text>
-        <Text>Date: {item.date}</Text>
-      </View>
-      <View style={styles.buttonContainer}>
-        <TouchableOpacity style={styles.roundButton} onPress={onDelete}>
-          <Text style={styles.buttonText}>Delete</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.roundButton} onPress={onEdit}>
-          <Text style={styles.buttonText}>Edit</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
+    <RecordRow title={item.description} detail={[item.category, displayDate(item.date)].filter(Boolean).join(' · ')}
+      icon="flag" tone="gold" amount={item.amount} status={labels[item.status] ?? item.status}
+      onDelete={onDelete} onEdit={onEdit}
+      deleteDetail={saved > 0 ? `Deleting ${item.description} also removes its contributions.` : undefined}
+      footer={(
+        <View style={styles.footer}>
+          <View style={styles.progressCopy}>
+            <Text style={styles.amount}>{money(saved)} saved of {money(target)}</Text>
+            <Text style={styles.meta}>{money(Math.max(0, target - saved))} remaining</Text>
+          </View>
+          <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: progress }} style={styles.track}>
+            <View style={[styles.fill, { width: `${progress}%` }]} />
+          </View>
+          <View style={styles.action}>
+            <Button label="Manage contributions" icon="plus" variant="secondary" onPress={onContribute} />
+          </View>
+        </View>
+      )}
+    />
   );
-};
+}
 
 const styles = StyleSheet.create({
-  goalItem: {
-    padding: 15,
-    backgroundColor: '#fff',
-    marginBottom: 10,
-    borderRadius: 5,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 5,
-    elevation: 2,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  buttonContainer: {
-    flexDirection: 'column',
-    gap: 10,
-  },
-  roundButton: {
-    backgroundColor: '#6A5ACD',
-    borderRadius: 20,
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginVertical: 5,
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: 14,
-  },
+  footer: { paddingHorizontal: 13, paddingBottom: 12, gap: 8 },
+  progressCopy: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 5 },
+  amount: { fontWeight: '700', fontSize: 13, color: colors.ink },
+  meta: { fontSize: 13, color: colors.muted },
+  track: { height: 7, borderRadius: 4, backgroundColor: colors.greenSoft, overflow: 'hidden' },
+  fill: { height: 7, backgroundColor: colors.green },
+  action: { alignSelf: 'flex-start' },
 });
-
-export default SavingGoalItem;

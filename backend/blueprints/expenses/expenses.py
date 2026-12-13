@@ -1,13 +1,46 @@
 import uuid
-from flask import Blueprint, request, jsonify, make_response, url_for
+from contextlib import closing
 from datetime import datetime
-from globals import cursor, conn  
+from flask import Blueprint, current_app, request, jsonify, make_response, url_for
+import pyodbc
+
+from globals import cursor, conn, conn_str
 from decorators import jwt_required 
+from .category_model import suggest_category
 
 expense_bp = Blueprint('expense_bp', __name__)
 
-allowed_categories = ['Entertainment', 'Groceries', 'Transport', 'Dining', 'Utilities']
-allowed_descriptions = ['Movie', 'Shopping', 'Bus Fare', 'Dinner', 'Electricity Bill']
+# Must match the category picker in frontend/app/expensetracking.js
+allowed_categories = ["Food", "Groceries", "Dining", "Transport", "Entertainment", "Utilities", "Investments", "Uncategorized"]
+MAX_DESCRIPTION = 255  # column size
+MAX_TRAINING_EXPENSES = 600
+
+
+@expense_bp.post("/api/v1.0/expenses/category-suggestion")
+@jwt_required
+def suggest_expense_category(username):
+    payload = request.get_json(silent=True)
+    description = payload.get("description") if isinstance(payload, dict) else None
+    if not isinstance(description, str) or not 0 < len(description.strip()) <= MAX_DESCRIPTION:
+        return jsonify(error="Enter an expense description between 1 and 255 characters."), 400
+
+    try:
+        # Read this account's most recent labeled expenses so corrections apply to the next suggestion.
+        with closing(pyodbc.connect(conn_str, autocommit=True)) as connection:
+            training_categories = [name for name in allowed_categories if name != "Uncategorized"]
+            placeholders = ", ".join("?" for _ in training_categories)
+            rows = connection.cursor().execute(f"""
+                SELECT TOP (?) description, category
+                FROM expenses
+                WHERE username = ? AND category IN ({placeholders})
+                ORDER BY date DESC, id DESC
+            """, MAX_TRAINING_EXPENSES, username, *training_categories).fetchall()
+        canonical = {category.casefold(): category for category in allowed_categories}
+        examples = [(text, canonical.get(category.strip().casefold())) for text, category in rows]
+        return jsonify(suggest_category(description, [(text, label) for text, label in examples if label]))
+    except Exception:
+        current_app.logger.exception("Could not suggest an expense category")
+        return jsonify(error="Category suggestion is temporarily unavailable."), 500
 
 @expense_bp.route("/api/v1.0/expenses", methods=["GET"])
 @jwt_required
@@ -64,7 +97,8 @@ def add_expense(username):
     data = request.form
 
     if "description" in data and "amount" in data and "category" in data:
-        if data["description"] not in allowed_descriptions or data["category"] not in allowed_categories:
+        description_ok = 0 < len(data["description"].strip()) <= MAX_DESCRIPTION
+        if not description_ok or data["category"] not in allowed_categories:
             return make_response(jsonify({"error": "Invalid description or category"}), 400)
 
         try:
@@ -114,7 +148,8 @@ def edit_expense(id, username):
         return make_response(jsonify({"error": "Expense not found or unauthorized"}), 404)
 
     if "description" in data and "amount" in data and "category" in data:
-        if data["description"] not in allowed_descriptions or data["category"] not in allowed_categories:
+        description_ok = 0 < len(data["description"].strip()) <= MAX_DESCRIPTION
+        if not description_ok or data["category"] not in allowed_categories:
             return make_response(jsonify({"error": "Invalid description or category"}), 400)
 
         try:
@@ -124,12 +159,11 @@ def edit_expense(id, username):
 
         description = data["description"]
         category = data["category"]
-        date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
         try:
             cursor.execute(
-                "UPDATE expenses SET description = ?, amount = ?, category = ?, date = ? WHERE id = ? AND username = ?",
-                (description, amount, category, date, id, username)
+                "UPDATE expenses SET description = ?, amount = ?, category = ? WHERE id = ? AND username = ?",
+                (description, amount, category, id, username)
             )
             conn.commit()
             return make_response(jsonify({"message": "Expense updated"}), 200)

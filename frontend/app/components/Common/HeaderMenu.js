@@ -19,7 +19,7 @@ const HeaderMenu = () => {
             const token = await AsyncStorage.getItem('token');
             if (token) {
                 await axios.post(
-                    'http://192.168.1.214:5000/api/v1.0/logout',
+                    'http://localhost:5000/api/v1.0/logout',
                     {},
                     { headers: { 'x-access-token': token } }
                 );

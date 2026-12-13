@@ -1,102 +1,69 @@
-import React from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet } from 'react-native';
-import { Picker } from '@react-native-picker/picker';
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { Field, FormDialog, SelectField } from '../../../ui/Form';
+import { ledgerRequest } from '../../../ui/financeData';
+import { Button } from '../../../ui/primitives';
+import { colors } from '../../../ui/theme';
 
-const ExpenseForm = ({
-  title,
-  values,
-  onChange,
-  onSubmit,
-  onCancel,
-  categories = [],
-}) => {
+export default function ExpenseForm({ title, values, onChange, onSubmit, onCancel, categories }) {
+  const [result, setResult] = useState(null);
+  const description = values.description.trim();
+  const needsCategory = !values.category;
+
+  useEffect(() => {
+    if (!needsCategory || description.length < 3) return;
+
+    let active = true;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const suggestion = await ledgerRequest('/expenses/category-suggestion', {
+          method: 'POST', data: { description }, signal: controller.signal,
+        });
+        if (active) setResult({ ...suggestion, description });
+      } catch {
+        if (active) setResult(null);
+      }
+    }, 300);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [description, needsCategory]);
+
+  const suggestion = needsCategory && result?.description === description ? result : null;
+  const label = categories.includes(suggestion?.category) ? suggestion.category : null;
+
   return (
-    <View style={styles.modalContainer}>
-      <Text style={styles.title}>{title}</Text>
-      <TextInput
-        style={styles.input}
-        placeholder="Description"
-        value={values.description}
-        onChangeText={(text) => onChange({ ...values, description: text })}
-      />
-      <TextInput
-        style={styles.input}
-        placeholder="Amount"
-        value={values.amount}
-        onChangeText={(text) => onChange({ ...values, amount: text })}
-        keyboardType="numeric"
-      />
-      <Picker
-        selectedValue={values.category}
-        style={styles.input}
-        onValueChange={(itemValue) => onChange({ ...values, category: itemValue })}
-      >
-        <Picker.Item label="Select Category" value="" />
-        {categories.map((cat, index) => (
-          <Picker.Item key={index} label={cat} value={cat} />
-        ))}
-      </Picker>
-      <View style={styles.buttonSpacing}>
-        <TouchableOpacity style={styles.roundButton} onPress={onSubmit}>
-          <Text style={styles.buttonText}>Save</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.roundButton} onPress={onCancel}>
-          <Text style={styles.buttonText}>Cancel</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
+    <FormDialog title={title} onSubmit={onSubmit} onClose={onCancel}>
+      <Field label="Description" placeholder="e.g. Weekly groceries" value={values.description}
+        onChangeText={(description) => onChange({ ...values, description })} maxLength={255} />
+      <Field label="Amount ($)" placeholder="0.00" value={String(values.amount ?? '')}
+        onChangeText={(amount) => onChange({ ...values, amount })} keyboardType="decimal-pad" />
+      <SelectField label="Category" value={values.category}
+        onChange={(category) => onChange({ ...values, category })} placeholder="Select a category"
+        options={categories.map((category) => ({ label: category, value: category }))} />
+      {label ? (
+        <View accessibilityLiveRegion="polite" style={styles.suggestion}>
+          <Text style={styles.title}>Suggested category</Text>
+          <Button label={`Use ${label}`} icon="check" variant="secondary"
+            onPress={() => onChange({ ...values, category: label })} />
+        </View>
+      ) : suggestion?.reason === 'insufficient_history' ? (
+        <Text accessibilityLiveRegion="polite" style={styles.detail}>
+          Category suggestions start after {suggestion.minimum_examples} saved expenses.
+        </Text>
+      ) : null}
+    </FormDialog>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  modalContainer: {
-    position: 'absolute',
-    top: '50%',
-    left: '50%',
-    transform: [{ translateX: -150 }, { translateY: -150 }],
-    width: 300,
-    backgroundColor: '#fff',
-    padding: 20,
-    borderRadius: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 5,
-    elevation: 2,
+  suggestion: {
+    backgroundColor: colors.greenSoft, padding: 10, borderRadius: 9, gap: 8,
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between',
   },
-  title: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    marginBottom: 10,
-    color: '#6A5ACD',
-    textAlign: 'center',
-  },
-  input: {
-    height: 40,
-    borderColor: '#ccc',
-    borderWidth: 1,
-    marginBottom: 10,
-    paddingHorizontal: 10,
-    borderRadius: 5,
-  },
-  roundButton: {
-    backgroundColor: '#6A5ACD',
-    borderRadius: 20,
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginHorizontal: 5,
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: 14,
-  },
-  buttonSpacing: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 10,
-  },
+  title: { fontSize: 13, fontWeight: '700', color: colors.ink },
+  detail: { fontSize: 12, lineHeight: 17, color: colors.muted },
 });
-
-export default ExpenseForm;

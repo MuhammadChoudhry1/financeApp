@@ -1,0 +1,14 @@
+node_modules/
+.expo/
+dist/
+.venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+.env
+.env.*
+!.env.example
+LOCAL_TEST_ACCOUNT.txt
+LOCAL_FORECAST_DEMO.txt
+financeapp-backup*.json
+financeapp-transactions*.pdf
